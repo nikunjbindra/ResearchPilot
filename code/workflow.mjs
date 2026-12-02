@@ -16,7 +16,7 @@ export function retrieve(all,query){
   const docs = new Set(), first = ranked.filter(({p})=>{
     const d=p.id.split('-')[0]; if(docs.has(d)) return false; docs.add(d);return true;
   });
-  return [...new Set([...first,...ranked].map(x=>x.p))].slice(0,12);
+  return [...new Set([...first,...ranked].map(x=>x.p))].slice(0,16);
 }
 const prompt = async path => readFile(new URL('../prompts/'+path+'.txt',import.meta.url),'utf8');
 
@@ -38,7 +38,7 @@ export async function workflow(version,question,all,ask,state={},persist=async()
   }
   const documents=[...new Set(all.map(p=>p.id.split('-')[0]))];
   function select(query){
-    return documents.flatMap(doc=>retrieve(all.filter(p=>p.id.startsWith(doc+'-')),query).slice(0,3));
+    return documents.flatMap(doc=>retrieve(all.filter(p=>p.id.startsWith(doc+'-')),query).slice(0,5));
   }
   let sources=select(question); let paperNotes=[];
   function report(v,claims,checks=[]){
@@ -78,8 +78,9 @@ export async function workflow(version,question,all,ask,state={},persist=async()
     const claims=candidate.claims.slice(i,i+2).map((c,j)=>({...c,index:i+j}));
     const ids=new Set(claims.flatMap(c=>c.citations));
     const audit=await stage('v3/verify',{claims,passages:sources.filter(p=>ids.has(p.id))},'Keep the supplied global indices.',String(i/2+1));
+    const auditList=Array.isArray(audit)?audit:(audit?.checks||[]);
     for(const claim of claims){
-      const matches=(audit.checks||[]).filter(c=>c.index===claim.index);
+      const matches=auditList.filter(c=>c.index===claim.index);
       const known=claim.citations.length&&claim.citations.every(id=>sources.some(p=>p.id===id));
       if(matches.length===1 && (matches[0].relevant===false || (requiredDocs.length>1 && matches[0].relevant!==true))){checks.push({index:claim.index,status:'off-topic',reason:matches[0].reason});continue}
       checks.push(known&&matches.length===1&&['supported','partial','unsupported'].includes(matches[0].status)?matches[0]:{index:claim.index,status:'unreviewed',reason:'Missing passage or verdict'});

@@ -67,3 +67,12 @@ test('empty V3 draft searches unseen passages and verifies the recovered answer'
   assert.deepEqual(result.claims,[{text:'attendance increased by five',citations:['D1-p4-1']}]);
   assert.equal(result.checks[0].status,'supported');
 });
+
+test('verify handles bare array response from model',async()=>{
+  const evidence=passages(['Batch size is 256.'],'D1');
+  const claims=[{text:'Batch size is 256.',citations:['D1-p1-1']}];
+  const replies=[{queries:['batch']},{papers:[]},{comparison:[]},{claims},[{index:0,status:'supported',relevant:true}]];
+  const result=await workflow('v3','Batch size?',evidence,async()=>replies.shift());
+  assert.equal(result.claims.length,1);
+  assert.equal(result.checks[0].status,'supported');
+});
