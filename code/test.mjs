@@ -76,3 +76,21 @@ test('verify handles bare array response from model',async()=>{
   assert.equal(result.claims.length,1);
   assert.equal(result.checks[0].status,'supported');
 });
+
+test('verify handles local batch index fallback on third claim',async()=>{
+  const evidence=passages(['Fact 1. Fact 2. Fact 3.'],'D1');
+  const claims=[
+    {text:'Fact 1.',citations:['D1-p1-1']},
+    {text:'Fact 2.',citations:['D1-p1-1']},
+    {text:'Fact 3.',citations:['D1-p1-1']}
+  ];
+  const replies=[
+    {queries:['fact']},{papers:[]},{comparison:[]},{claims},
+    {checks:[{index:0,status:'supported',relevant:true},{index:1,status:'supported',relevant:true}]},
+    {checks:[{index:0,status:'supported',relevant:true}]}
+  ];
+  const result=await workflow('v3','Facts?',evidence,async()=>replies.shift());
+  assert.equal(result.claims.length,3);
+  assert.equal(result.checks[2].index,2);
+  assert.equal(result.checks[2].status,'supported');
+});

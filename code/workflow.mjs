@@ -42,7 +42,8 @@ export async function workflow(version,question,all,ask,state={},persist=async()
   }
   let sources=select(question); let paperNotes=[];
   function report(v,claims,checks=[]){
-    if(!Array.isArray(claims)||claims.some(c=>typeof c?.text!=='string'||!Array.isArray(c.citations)))throw Error('Invalid report format.');
+    if(!Array.isArray(claims)||claims.some(c=>typeof c?.text!=='string'))throw Error('Invalid report format.');
+    claims=claims.map(c=>({...c,citations:Array.isArray(c.citations)?c.citations:[]}));
     return {version:v,question,claims,checks,sources,paperNotes,trace:[...trace],seconds:(Date.now()-start)/1000};
   }
   if(version==='v1'||version==='all'){
@@ -74,13 +75,18 @@ export async function workflow(version,question,all,ask,state={},persist=async()
   state.draft=candidate;
   if(version==='v2')return state.draft;
   const checks=[];
+  const allClaims=candidate.claims.map((c,idx)=>({index:idx,heading:c.heading,text:c.text}));
   for(let i=0;i<candidate.claims.length;i+=2){
     const claims=candidate.claims.slice(i,i+2).map((c,j)=>({...c,index:i+j}));
     const ids=new Set(claims.flatMap(c=>c.citations));
-    const audit=await stage('v3/verify',{claims,passages:sources.filter(p=>ids.has(p.id))},'Keep the supplied global indices.',String(i/2+1));
+    const audit=await stage('v3/verify',{claims,allClaims,passages:sources.filter(p=>ids.has(p.id))},'Keep the supplied global indices.',String(i/2+1));
     const auditList=Array.isArray(audit)?audit:(audit?.checks||[]);
-    for(const claim of claims){
-      const matches=auditList.filter(c=>c.index===claim.index);
+    for(let j=0;j<claims.length;j++){
+      const claim=claims[j];
+      let matches=auditList.filter(c=>c.index===claim.index);
+      if(!matches.length && auditList.length===claims.length && auditList[j]){
+        matches=[{...auditList[j],index:claim.index}];
+      }
       const known=claim.citations.length&&claim.citations.every(id=>sources.some(p=>p.id===id));
       if(matches.length===1 && (matches[0].relevant===false || (requiredDocs.length>1 && matches[0].relevant!==true))){checks.push({index:claim.index,status:'off-topic',reason:matches[0].reason});continue}
       checks.push(known&&matches.length===1&&['supported','partial','unsupported'].includes(matches[0].status)?matches[0]:{index:claim.index,status:'unreviewed',reason:'Missing passage or verdict'});
