@@ -16,7 +16,7 @@ export function retrieve(all,query){
   const docs = new Set(), first = ranked.filter(({p})=>{
     const d=p.id.split('-')[0]; if(docs.has(d)) return false; docs.add(d);return true;
   });
-  return [...new Set([...first,...ranked].map(x=>x.p))].slice(0,16);
+  return [...new Set([...first,...ranked].map(x=>x.p))].slice(0,12);
 }
 const prompt = async path => readFile(new URL('../prompts/'+path+'.txt',import.meta.url),'utf8');
 
@@ -38,7 +38,7 @@ export async function workflow(version,question,all,ask,state={},persist=async()
   }
   const documents=[...new Set(all.map(p=>p.id.split('-')[0]))];
   function select(query){
-    return documents.flatMap(doc=>retrieve(all.filter(p=>p.id.startsWith(doc+'-')),query).slice(0,5));
+    return documents.flatMap(doc=>retrieve(all.filter(p=>p.id.startsWith(doc+'-')),query).slice(0,4));
   }
   let sources=select(question); let paperNotes=[];
   function report(v,claims,checks=[]){

@@ -41,50 +41,72 @@ async function ask(instructions, data, format) {
     ? 'https://api.openai.com/v1/chat/completions'
     : 'http://127.0.0.1:11434/api/chat';
 
-  const payload = cloud
-    ? { model, messages, response_format: { type: 'json_object' } }
-    : { model, messages, stream: false, format: 'json' };
+  const makePayload = (useJsonFormat = true) =>
+    cloud
+      ? { model, messages, ...(useJsonFormat ? { response_format: { type: 'json_object' } } : {}) }
+      : { model, messages, stream: false, format: 'json' };
 
-  const request = () =>
+  const request = (useJsonFormat = true) =>
     fetch(url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         ...(cloud ? { Authorization: 'Bearer ' + key } : {})
       },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(makePayload(useJsonFormat)),
       signal: AbortSignal.timeout(180000)
     });
 
-  let r = await request();
+  let r = await request(true);
+  if (groq && r.status === 400) {
+    const errBody = await r.json().catch(() => ({}));
+    if (errBody?.error?.code === 'json_validate_failed') {
+      r = await request(false);
+    } else {
+      throw Error('Model service returned 400: ' + (errBody?.error?.message || 'Check your model name and provider settings.'));
+    }
+  }
+
   if (groq && r.status === 429) {
     const delay = Number.parseFloat(r.headers.get('retry-after'));
     if (Number.isFinite(delay) && delay >= 0 && delay <= 65) {
       await r.body?.cancel();
       await new Promise(resolve => setTimeout(resolve, Math.ceil(delay * 1000) + 500));
-      r = await request();
+      r = await request(true);
     }
   }
 
   if (r.status === 429) {
     const message = (await r.json().catch(() => ({}))).error?.message || '';
-    const limit = /tokens per day|\bTPD\b/i.test(message)
-      ? 'daily token'
-      : /requests per day|\bRPD\b/i.test(message)
-      ? 'daily request'
-      : /tokens per minute|\bTPM\b/i.test(message)
-      ? 'per-minute token'
-      : 'usage';
-    const wait = message.match(/try again in ([\dhms. ]+)/i)?.[1]?.trim() || (r.headers.get('retry-after') + ' seconds');
-    throw Object.assign(
-      Error('Provider ' + limit + ' limit reached. ' + (wait.startsWith('null') ? 'Check your provider limits.' : 'Try again in ' + wait + '.')),
-      { quota: true }
-    );
+    const waitMatch = message.match(/try again in ([\d.]+)s/i);
+    if (groq && waitMatch && Number.parseFloat(waitMatch[1]) <= 15) {
+      await new Promise(resolve => setTimeout(resolve, Math.ceil(Number.parseFloat(waitMatch[1]) * 1000) + 500));
+      r = await request(true);
+    }
+    if (r.status === 429) {
+      const limit = /tokens per day|\bTPD\b/i.test(message)
+        ? 'daily token'
+        : /requests per day|\bRPD\b/i.test(message)
+        ? 'daily request'
+        : /tokens per minute|\bTPM\b/i.test(message)
+        ? 'per-minute token'
+        : 'usage';
+      const wait = message.match(/try again in ([\dhms. ]+)/i)?.[1]?.trim() || (r.headers.get('retry-after') + ' seconds');
+      throw Object.assign(
+        Error('Provider ' + limit + ' limit reached. ' + (wait.startsWith('null') ? 'Check your provider limits.' : 'Try again in ' + wait + '.')),
+        { quota: true }
+      );
+    }
   }
 
-  if (!r.ok) throw Error('Model service returned ' + r.status + '. Check your model name and provider settings.');
+  if (!r.ok) {
+    const errBody = await r.json().catch(() => ({}));
+    throw Error('Model service returned ' + r.status + (errBody?.error?.message ? ': ' + errBody.error.message : '. Check your model name and provider settings.'));
+  }
   const body = await r.json();
-  return JSON.parse(cloud ? body.choices[0].message.content : body.message.content);
+  const rawContent = (cloud ? body.choices[0].message.content : body.message.content).trim();
+  const jsonMatch = rawContent.match(/\{[\s\S]*\}|\[[\s\S]*\]/);
+  return JSON.parse(jsonMatch ? jsonMatch[0] : rawContent);
 }
 
 export default async function handler(req, res) {
